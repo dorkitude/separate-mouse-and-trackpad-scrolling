@@ -8,13 +8,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         static let enabled = "enabled"
         static let reverseVertical = "reverseVertical"
         static let reverseHorizontal = "reverseHorizontal"
+        static let showMenuBarIcon = "showMenuBarIcon"
+        static let suppressHideIconAlert = "suppressHideIconAlert"
         static let hasPromptedAccessibility = "hasPromptedAccessibility"
     }
 
     private let interceptor = ScrollInterceptor()
     private let defaults = UserDefaults.standard
 
-    private var statusItem: NSStatusItem!
+    private var statusItem: NSStatusItem?
+    private var statusMenu: NSMenu!
     private var statusMenuItem: NSMenuItem!
     private var accessibilityMenuItem: NSMenuItem!
     private var naturalWarningMenuItem: NSMenuItem!
@@ -40,6 +43,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         set { defaults.set(newValue, forKey: PrefKey.reverseHorizontal) }
     }
 
+    private var showMenuBarIcon: Bool {
+        get { defaults.bool(forKey: PrefKey.showMenuBarIcon) }
+        set { defaults.set(newValue, forKey: PrefKey.showMenuBarIcon) }
+    }
+
     static func main() {
         let app = NSApplication.shared
         let delegate = AppDelegate()
@@ -52,13 +60,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             PrefKey.enabled: true,
             PrefKey.reverseVertical: true,
             PrefKey.reverseHorizontal: false,
+            PrefKey.showMenuBarIcon: true,
+            PrefKey.suppressHideIconAlert: false,
             PrefKey.hasPromptedAccessibility: false,
         ])
+
+        if CommandLine.arguments.contains("--show-menu-bar-icon") {
+            showMenuBarIcon = true
+        }
 
         interceptor.reverseVertical = reverseVertical
         interceptor.reverseHorizontal = reverseHorizontal
 
-        setupStatusBar()
+        setupStatusMenu()
+        syncStatusItemVisibility()
         startOrAwaitAccessibility()
 
         NotificationCenter.default.addObserver(
@@ -74,12 +89,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         interceptor.stop()
     }
 
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if !showMenuBarIcon || statusItem == nil {
+            showMenuBarIcon = true
+            syncStatusItemVisibility()
+            refreshUI()
+        }
+        return false
+    }
+
     // MARK: - Status Bar Menu
 
-    private func setupStatusBar() {
-        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        updateStatusIcon()
-
+    private func setupStatusMenu() {
         let menu = NSMenu()
         menu.delegate = self
 
@@ -139,6 +160,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         launchAtLoginMenuItem.target = self
         menu.addItem(launchAtLoginMenuItem)
 
+        let hideIconItem = NSMenuItem(
+            title: "Hide Menu Bar Icon…",
+            action: #selector(hideMenuBarIcon),
+            keyEquivalent: ""
+        )
+        hideIconItem.target = self
+        menu.addItem(hideIconItem)
+
         let trackpadItem = NSMenuItem(
             title: "Open Trackpad Settings…",
             action: #selector(openTrackpadSettings),
@@ -157,8 +186,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         quitItem.target = self
         menu.addItem(quitItem)
 
-        statusItem.menu = menu
+        statusMenu = menu
         refreshUI()
+    }
+
+    private func syncStatusItemVisibility() {
+        if showMenuBarIcon {
+            if statusItem == nil {
+                let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+                item.menu = statusMenu
+                statusItem = item
+            }
+            updateStatusIcon()
+        } else if let item = statusItem {
+            NSStatusBar.system.removeStatusItem(item)
+            statusItem = nil
+        }
     }
 
     // MARK: - Accessibility & Interceptor Lifecycle
@@ -258,6 +301,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         reverseHorizontalMenuItem.state = reverseHorizontal ? .on : .off
         launchAtLoginMenuItem.state = (SMAppService.mainApp.status == .enabled) ? .on : .off
 
+        syncStatusItemVisibility()
         updateStatusIcon()
     }
 
@@ -296,6 +340,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             alert.runModal()
         }
         refreshUI()
+    }
+
+    @objc private func hideMenuBarIcon() {
+        if !defaults.bool(forKey: PrefKey.suppressHideIconAlert) {
+            NSApp.activate(ignoringOtherApps: true)
+            let alert = NSAlert()
+            alert.messageText = "Hide Menu Bar Icon?"
+            alert.informativeText = "Separate Scroll will keep running in the background. To bring the menu bar icon back anytime, just open SeparateScroll.app from Spotlight or /Applications."
+            alert.alertStyle = .informational
+            alert.showsSuppressionButton = true
+            alert.addButton(withTitle: "Hide Icon")
+            alert.addButton(withTitle: "Cancel")
+
+            let response = alert.runModal()
+            if response != .alertFirstButtonReturn {
+                return
+            }
+            if alert.suppressionButton?.state == .on {
+                defaults.set(true, forKey: PrefKey.suppressHideIconAlert)
+            }
+        }
+
+        showMenuBarIcon = false
+        syncStatusItemVisibility()
     }
 
     @objc private func requestAccessibilityPermission() {

@@ -24,7 +24,7 @@ The entire core logic is ~90 lines of Swift in [`Sources/ScrollInterceptor.swift
 2. Drag **SeparateScroll.app** into `/Applications` and launch it.
 3. Grant **Accessibility** permission in **System Settings → Privacy & Security → Accessibility** (required by macOS for any app that intercepts `CGEventTap` input events).
 4. Make sure **System Settings → Trackpad → Scroll & Zoom → Natural scrolling** is **ON**.
-5. Optionally click the mouse icon in the menu bar and enable **Launch at Login**.
+5. Optionally click the mouse icon in the menu bar to enable **Launch at Login** or choose **Hide Menu Bar Icon…** to run completely silently in the background. *(Re-open `SeparateScroll.app` from Spotlight or `/Applications` anytime to bring the menu bar icon back.)*
 
 ## Build from Source
 
